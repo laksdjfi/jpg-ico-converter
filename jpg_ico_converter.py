@@ -1,28 +1,33 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-JPG <-> ICO 双向批量转换工具
-=============================
+JPG / PNG <-> ICO 双向批量转换工具
+==================================
 依赖：Pillow（安装：pip install pillow）
 
 用法：
-    python jpg_ico_converter.py jpg2ico <输入文件或文件夹> [输出文件或文件夹] [-q 质量]
-    python jpg_ico_converter.py ico2jpg <输入文件或文件夹> [输出文件或文件夹] [-q 质量]
+    python jpg_ico_converter.py <模式> <输入文件或文件夹> [输出文件或文件夹] [-q 质量]
+
+模式：
+    jpg2ico  JPG/JPEG -> ICO
+    png2ico  PNG -> ICO
+    ico2jpg  ICO -> JPG（透明区域填白底）
+    ico2png  ICO -> PNG（保留透明）
 
 示例：
     # 单个文件，输出到同目录（只改扩展名）
     python jpg_ico_converter.py jpg2ico photo.jpg
 
     # 单个文件，指定输出
-    python jpg_ico_converter.py ico2jpg icon.ico icon.jpg
+    python jpg_ico_converter.py ico2png icon.ico icon.png
 
     # 批量转换整个文件夹（输出到另一个文件夹）
     python jpg_ico_converter.py jpg2ico ./images ./icons
 
 说明：
     - 输入可以是单个文件，也可以是文件夹；文件夹会批量转换其中所有匹配的文件。
-    - JPG -> ICO 保持原图尺寸（ICO 格式最大支持 256x256，超出部分自动等比缩放）。
-    - ICO -> JPG 取 ICO 内最大的图像，透明区域以白色填充（JPG 不支持透明）。
+    - 转 ICO 时保持原图尺寸（ICO 格式最大支持 256x256，超出部分自动等比缩放）。
+    - 转 JPG 时透明区域以白色填充（JPG 不支持透明）；转 PNG 则保留透明。
     - -q/--quality 控制 JPG 输出质量（1-100，默认 90）。
 """
 
@@ -47,12 +52,14 @@ ICO_MAX = 256  # ICO 格式支持的最大边长
 MODES = {
     # 模式: (匹配的源扩展名, 输出扩展名)
     "jpg2ico": ({".jpg", ".jpeg"}, ".ico"),
+    "png2ico": ({".png"}, ".ico"),
     "ico2jpg": ({".ico"}, ".jpg"),
+    "ico2png": ({".ico"}, ".png"),
 }
 
 
-def convert_jpg_to_ico(src: Path, dst: Path) -> None:
-    """JPG -> ICO：保持原图尺寸，超出 256 时等比缩放。"""
+def convert_to_ico(src: Path, dst: Path) -> None:
+    """JPG/PNG -> ICO：保持原图尺寸，超出 256 时等比缩放。"""
     with Image.open(src) as im:
         im = im.convert("RGBA")  # ICO 支持透明通道
         width, height = im.size
@@ -71,6 +78,12 @@ def convert_ico_to_jpg(src: Path, dst: Path, quality: int) -> None:
         background = Image.new("RGB", im.size, (255, 255, 255))
         background.paste(im, mask=im.split()[3])
         background.save(dst, format="JPEG", quality=quality)
+
+
+def convert_ico_to_png(src: Path, dst: Path) -> None:
+    """ICO -> PNG：取 ICO 内最大的图像，保留透明通道。"""
+    with Image.open(src) as im:
+        im.save(dst, format="PNG")
 
 
 def collect_files(input_path: Path, exts: set, mode: str) -> list:
@@ -106,10 +119,11 @@ def resolve_outputs(src_files: list, out_arg, new_ext: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="JPG 与 ICO 双向转换工具（支持单个文件 / 整个文件夹批量）",
+        description="JPG/PNG 与 ICO 双向转换工具（支持单个文件 / 整个文件夹批量）",
         epilog="示例：python jpg_ico_converter.py jpg2ico ./images ./icons",
     )
-    parser.add_argument("mode", choices=["jpg2ico", "ico2jpg"], help="转换方向")
+    parser.add_argument("mode", choices=["jpg2ico", "png2ico", "ico2jpg", "ico2png"],
+                        help="转换方向")
     parser.add_argument("input", help="输入文件或文件夹")
     parser.add_argument("output", nargs="?", default=None, help="输出文件或文件夹（默认与输入同目录）")
     parser.add_argument("-q", "--quality", type=int, default=90,
@@ -128,10 +142,12 @@ def main() -> None:
     for index, src in enumerate(src_files, 1):
         dst = outputs[src]
         try:
-            if args.mode == "jpg2ico":
-                convert_jpg_to_ico(src, dst)
-            else:
+            if args.mode == "ico2jpg":
                 convert_ico_to_jpg(src, dst, args.quality)
+            elif args.mode == "ico2png":
+                convert_ico_to_png(src, dst)
+            else:
+                convert_to_ico(src, dst)
         except Exception as exc:  # 单个文件失败不影响批量继续
             print(f"[{index}/{total}] 失败：{src.name} -> {exc}")
             continue
